@@ -13,7 +13,7 @@ const STORAGE_STATE = 'jarvi_state_v1';
 const DEFAULT_SETTINGS = {
   apiKey: '',
   model: 'gemini-2.5-flash',
-  userName: 'Jaan',
+  userName: 'Baby',
   autoSpeak: true,
   voiceURI: '',
   pitch: 1.2,
@@ -84,7 +84,7 @@ class JarviApp {
     this.registerSW();
 
     if (!this.history.length) {
-      const name = this.settings.userName || 'Jaan';
+      const name = this.settings.userName || 'Baby';
       this.addMessage(
         'model',
         `Hii ${name}! Kab se tumhara wait kar rahi thi 💕 Mic dabao ya likho, aaj kya baatein karni hain?`,
@@ -195,7 +195,7 @@ class JarviApp {
       this.renderHistory();
       this.addMessage(
         'model',
-        `Fresh start! Haan ji ${this.settings.userName || 'Jaan'}, ab batao kya chal raha hai? 🌸`,
+        `Fresh start! Haan ji ${this.settings.userName || 'Baby'}, ab batao kya chal raha hai? 🌸`,
         'sweet',
         this.settings.autoSpeak
       );
@@ -477,7 +477,7 @@ class JarviApp {
   populateSettingsForm() {
     $('apiKeyInput').value = this.settings.apiKey || '';
     $('modelInput').value = this.settings.model || 'gemini-2.5-flash';
-    $('userNameInput').value = this.settings.userName || 'Jaan';
+    $('userNameInput').value = this.settings.userName || 'Baby';
     $('sttLangSelect').value = this.settings.sttLang || 'en-IN';
     $('moodModeSelect').value = this.settings.moodMode || 'auto';
     $('pitchInput').value = this.settings.pitch ?? 1.2;
@@ -504,7 +504,7 @@ class JarviApp {
       ...this.settings,
       apiKey: $('apiKeyInput').value.trim(),
       model: $('modelInput').value.trim() || 'gemini-2.5-flash',
-      userName: $('userNameInput').value.trim() || 'Jaan',
+      userName: $('userNameInput').value.trim() || 'Baby',
       voiceURI: $('voiceSelect').value,
       sttLang: $('sttLangSelect').value,
       moodMode: $('moodModeSelect').value,
@@ -524,7 +524,7 @@ class JarviApp {
   }
 
   handleTestVoice() {
-    const name = $('userNameInput').value.trim() || 'Jaan';
+    const name = $('userNameInput').value.trim() || 'Baby';
     this.voice.speak(
       `Hii ${name}, main hoon tumhari Jarvi... meri awaaz sweet lag rahi hai na?`,
       {
@@ -565,7 +565,10 @@ class JarviApp {
 
   registerSW() {
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => reg.update().catch(() => {}))
+        .catch(() => {});
     }
   }
 }

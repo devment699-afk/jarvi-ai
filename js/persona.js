@@ -41,7 +41,7 @@ export const MOODS = {
  * Build the system prompt for Gemini based on current settings & mood.
  */
 export function buildSystemPrompt(settings, currentMood, affection) {
-  const userName = (settings.userName || 'Jaan').trim();
+  const userName = (settings.userName || 'Baby').trim();
   const memory = (settings.memory || '').trim();
   const moodLock = settings.moodMode === 'auto' ? null : settings.moodMode;
   const spiceLevel = Number(settings.spiceLevel ?? 75);
@@ -102,7 +102,7 @@ function pick(arr) {
  * Offline / Demo Hinglish response engine when Gemini API key isn't set yet.
  */
 export function generateOfflineReply(userText, settings, currentMood, affection) {
-  const name = (settings.userName || 'Jaan').trim();
+  const name = (settings.userName || 'Baby').trim();
   const msg = userText.toLowerCase().trim();
   const locked = settings.moodMode !== 'auto' ? settings.moodMode : null;
 
