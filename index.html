@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#160a1f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>JARVI • Your AI Voice Girlfriend</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./assets/icon.svg" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body data-mood="sweet">
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <h1 class="brand-name">JARVI <span class="heart">♡</span></h1>
+          <p id="modeBadge" class="mode-badge">💫 Hinglish Demo Mode</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="autoSpeakBtn" class="icon-btn" type="button" title="Toggle Sweet Voice">🔊</button>
+        <button id="clearChatBtn" class="icon-btn" type="button" title="Reset Chat">🫧</button>
+        <button id="settingsBtn" class="icon-btn" type="button" title="Settings">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Voice Orb & Mood Stage -->
+    <section class="orb-stage">
+      <div class="orb-row">
+        <button id="orbBtn" class="voice-orb idle" type="button" aria-label="Tap to talk to Jarvi">
+          <span class="orb-ring ring-1"></span>
+          <span class="orb-ring ring-2"></span>
+          <span class="orb-core">
+            <span class="orb-waves">
+              <i></i><i></i><i></i><i></i><i></i>
+            </span>
+          </span>
+        </button>
+
+        <div class="orb-info">
+          <div class="pill-row">
+            <span id="moodPill" class="mood-pill">🌸 Sweet & Caring</span>
+            <div class="affection-box" title="Pyaar Meter">
+              <span>❤️</span>
+              <div class="affection-bar">
+                <div id="affectionFill" class="affection-fill" style="width: 72%"></div>
+              </div>
+              <span id="affectionText" class="affection-text">72%</span>
+            </div>
+          </div>
+          <p id="statusText" class="status-text">Sweet Mood • Aapki Baatein Sun Rahi Hoon</p>
+
+          <div class="mood-chips" aria-label="Mood selector">
+            <button type="button" class="mood-chip active" data-mood="sweet">🌸 Sweet</button>
+            <button type="button" class="mood-chip" data-mood="romantic">💕 Romantic</button>
+            <button type="button" class="mood-chip" data-mood="naughty">😉 Naughty</button>
+            <button type="button" class="mood-chip" data-mood="gusselu">😤 Gusselu</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chat Area -->
+    <main id="chatList" class="chat-list" aria-live="polite"></main>
+
+    <!-- Quick Starter Prompts -->
+    <div id="quickPrompts" class="quick-prompts"></div>
+
+    <!-- Input & Mic Bar -->
+    <footer class="input-dock">
+      <button id="micBtn" class="mic-btn" type="button" title="Bolo Mic Se">
+        <span class="mic-icon">🎙️</span>
+      </button>
+      <input
+        id="messageInput"
+        class="text-input"
+        type="text"
+        placeholder="Jarvi se kuch pyaari baat bolo..."
+        autocomplete="off"
+      />
+      <button id="sendBtn" class="send-btn" type="button" title="Send">➤</button>
+    </footer>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsBackdrop" class="modal-backdrop">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-header">
+        <h2 id="settingsTitle">Jarvi Settings 💕</h2>
+        <button id="closeSettingsBtn" class="icon-btn" type="button">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <label class="field">
+          <span>Tumhara Pyara Naam (Jarvi kya bulaye?)</span>
+          <input id="userNameInput" type="text" placeholder="e.g. Jaan, Baby, Rahul" />
+        </label>
+
+        <label class="field">
+          <span>Gemini API Key (AI Brain ke liye)</span>
+          <input id="apiKeyInput" type="password" placeholder="AIza... (khali chhodo to Demo Mode chalega)" />
+          <small>Free API key <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> se milti hai. Key sirf aapke device ke localStorage mein save hoti hai.</small>
+        </label>
+
+        <div class="field-grid">
+          <label class="field">
+            <span>Gemini Model</span>
+            <input id="modelInput" type="text" placeholder="gemini-2.5-flash" />
+          </label>
+          <label class="field">
+            <span>Mood Behavior</span>
+            <select id="moodModeSelect">
+              <option value="auto">Auto Dynamic (Recommended)</option>
+              <option value="sweet">Always Sweet 🌸</option>
+              <option value="romantic">Always Romantic 💕</option>
+              <option value="naughty">Always Naughty 😉</option>
+              <option value="gusselu">Always Gusselu 😤</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Sweet Voice (Browser TTS)</span>
+          <select id="voiceSelect"></select>
+        </label>
+
+        <div class="field-grid">
+          <label class="field">
+            <span>Voice Sweetness / Pitch: <strong id="pitchVal">1.20</strong></span>
+            <input id="pitchInput" type="range" min="0.8" max="1.6" step="0.02" value="1.2" />
+          </label>
+          <label class="field">
+            <span>Speaking Speed: <strong id="rateVal">0.98</strong></span>
+            <input id="rateInput" type="range" min="0.75" max="1.35" step="0.02" value="0.98" />
+          </label>
+        </div>
+
+        <div class="field-grid">
+          <label class="field">
+            <span>Mic Recognition Language</span>
+            <select id="sttLangSelect">
+              <option value="en-IN">Hinglish / India English (en-IN)</option>
+              <option value="hi-IN">Hindi (hi-IN)</option>
+              <option value="en-US">English US (en-US)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Naughty / Flirt Level: <strong id="spiceVal">80%</strong></span>
+            <input id="spiceInput" type="range" min="20" max="100" step="5" value="80" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Jarvi ki Memory (Aapke baare mein special baatein)</span>
+          <textarea id="memoryInput" rows="2" placeholder="e.g. Mujhe late night coffee aur romantic songs pasand hain..."></textarea>
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button id="testVoiceBtn" class="btn-secondary" type="button">🔊 Test Voice</button>
+        <button id="saveSettingsBtn" class="btn-primary" type="button">Save Changes 💕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom In-Page Confirm Modal -->
+  <div id="confirmBackdrop" class="modal-backdrop">
+    <div class="modal-card confirm-card" role="dialog" aria-modal="true">
+      <h3 id="confirmTitle">Confirm</h3>
+      <p id="confirmBody" class="confirm-body"></p>
+      <div class="modal-footer">
+        <button id="confirmCancelBtn" class="btn-secondary" type="button">Nahi</button>
+        <button id="confirmOkBtn" class="btn-primary" type="button">Haan, Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "JARVI — Your AI Girlfriend Voice Assistant",
+  "short_name": "JARVI",
+  "description": "Sweet, romantic, naughty & thodi gusselu Hinglish AI voice companion PWA.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d0814",
+  "theme_color": "#1a0d24",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
