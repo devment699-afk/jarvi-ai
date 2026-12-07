@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jarvi-pwa-v4';
+const CACHE_NAME = 'jarvi-pwa-v5';
 const ASSETS = [
   './',
   './index.html',

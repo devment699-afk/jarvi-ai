@@ -25,6 +25,13 @@ export const SARVAM_FEMALE_SPEAKERS = [
   { id: 'tanya', label: 'Tanya — Modern Hinglish' }
 ];
 
+export const GEMINI_FEMALE_VOICES = [
+  { id: 'Leda', label: 'Leda — Youthful & Sweet (Recommended)' },
+  { id: 'Aoede', label: 'Aoede — Warm & Expressive' },
+  { id: 'Zephyr', label: 'Zephyr — Bright & Playful' },
+  { id: 'Kore', label: 'Kore — Soft & Caring' }
+];
+
 export class JarviVoice {
   constructor({
     onSpeakStart,
@@ -100,11 +107,11 @@ export class JarviVoice {
 
   scoreVoice(voice) {
     const name = (voice.name || '').toLowerCase();
-    const lang = (voice.lang || '').toLowerCase();
+    const lang = (voice.lang || '').toLowerCase().replace(/_/g, '-');
     let score = 0;
 
     // Prefer Hindi-India first so Hinglish sounds genuinely Indian rather than Western English
-    if (lang.startsWith('hi-in') || lang === 'hi') score += 65;
+    if (lang.startsWith('hi-in') || lang === 'hi' || lang.startsWith('hin')) score += 65;
     else if (lang.startsWith('en-in')) score += 50;
     else if (lang.startsWith('en-gb') || lang.startsWith('en-us')) score += 16;
     else if (lang.startsWith('en')) score += 10;
@@ -200,24 +207,161 @@ export class JarviVoice {
       rate = 0.98,
       mood = 'sweet',
       sarvamApiKey = '',
-      sarvamSpeaker = 'ishita'
+      sarvamSpeaker = 'ishita',
+      geminiApiKey = '',
+      geminiVoice = 'Leda'
     } = {}
   ) {
-    const cleanKey = (sarvamApiKey || '').trim();
-    if (cleanKey) {
-      this._speakWithSarvam(text, {
-        apiKey: cleanKey,
-        speaker: sarvamSpeaker || 'ishita',
-        rate,
+    const cleanSarvamKey = (sarvamApiKey || '').trim();
+    const cleanGeminiKey = (geminiApiKey || '').trim();
+    const fallbackOpts = { voiceURI, pitch, rate, mood };
+
+    if (cleanSarvamKey) {
+      this._speakWithCloudBlob(text, {
+        providerLabel: 'Sarvam',
         mood,
-        fallbackOpts: { voiceURI, pitch, rate, mood }
+        fallbackOpts,
+        fetchBlob: (cleanText, signal) => this._fetchSarvamWav(cleanText, {
+          apiKey: cleanSarvamKey,
+          speaker: sarvamSpeaker || 'ishita',
+          rate,
+          mood,
+          signal
+        })
       });
       return;
     }
-    this._speakWithBrowser(text, { voiceURI, pitch, rate, mood });
+
+    if (cleanGeminiKey) {
+      this._speakWithCloudBlob(text, {
+        providerLabel: 'Gemini',
+        mood,
+        fallbackOpts,
+        fetchBlob: (cleanText, signal) => this._fetchGeminiWav(cleanText, {
+          apiKey: cleanGeminiKey,
+          voiceName: geminiVoice || 'Leda',
+          signal
+        })
+      });
+      return;
+    }
+
+    this._speakWithBrowser(text, fallbackOpts);
   }
 
-  async _speakWithSarvam(text, { apiKey, speaker, rate, mood, fallbackOpts }) {
+  _base64ToBytes(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  _pcmToWavBlob(pcmBytes, sampleRate = 24000) {
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+    const blockAlign = (numChannels * bitsPerSample) / 8;
+    const dataSize = pcmBytes.byteLength;
+    const header = new ArrayBuffer(44);
+    const view = new DataView(header);
+
+    view.setUint32(0, 0x52494646, false);
+    view.setUint32(4, 36 + dataSize, true);
+    view.setUint32(8, 0x57415645, false);
+    view.setUint32(12, 0x666d7420, false);
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+    view.setUint32(36, 0x64617461, false);
+    view.setUint32(40, dataSize, true);
+
+    return new Blob([header, pcmBytes], { type: 'audio/wav' });
+  }
+
+  async _fetchSarvamWav(cleanText, { apiKey, speaker, rate, mood, signal }) {
+    const moodCfg = MOODS[mood] || MOODS.sweet;
+    const pace = Math.min(1.6, Math.max(0.6, Number(rate) + moodCfg.rateBoost));
+
+    const res = await fetch('https://api.sarvam.ai/text-to-speech', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-subscription-key': apiKey
+      },
+      body: JSON.stringify({
+        text: cleanText,
+        language_code: 'hi-IN',
+        model: 'bulbul:v3',
+        speaker,
+        pace,
+        speech_sample_rate: 22050
+      }),
+      signal
+    });
+
+    if (!res.ok) {
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error?.message) errMsg = errJson.error.message;
+      } catch {
+        // ignore parse error
+      }
+      throw new Error(errMsg);
+    }
+
+    const data = await res.json();
+    const base64Audio = data?.audios?.[0];
+    if (!base64Audio) throw new Error('Audio response empty');
+    return new Blob([this._base64ToBytes(base64Audio)], { type: 'audio/wav' });
+  }
+
+  async _fetchGeminiWav(cleanText, { apiKey, voiceName, signal }) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: cleanText }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
+          }
+        }
+      }),
+      signal
+    });
+
+    if (!res.ok) {
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error?.message) errMsg = errJson.error.message;
+      } catch {
+        // ignore parse error
+      }
+      throw new Error(errMsg);
+    }
+
+    const data = await res.json();
+    const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    if (!inline?.data) throw new Error('Gemini audio empty');
+    const pcmBytes = this._base64ToBytes(inline.data);
+    const rateMatch = (inline.mimeType || '').match(/rate=(\d+)/);
+    const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+    return this._pcmToWavBlob(pcmBytes, sampleRate);
+  }
+
+  async _speakWithCloudBlob(text, { providerLabel, mood, fallbackOpts, fetchBlob }) {
     const cleanText = this.sanitizeForSpeech(text).slice(0, 2400);
     if (!cleanText) return;
 
@@ -226,57 +370,15 @@ export class JarviVoice {
     const controller = new AbortController();
     this._ttsAbort = controller;
 
-    const moodCfg = MOODS[mood] || MOODS.sweet;
-    const pace = Math.min(1.6, Math.max(0.6, Number(rate) + moodCfg.rateBoost));
-
     this.isSpeaking = true;
     this.onSpeakStart(mood);
 
     try {
-      const res = await fetch('https://api.sarvam.ai/text-to-speech', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'api-subscription-key': apiKey
-        },
-        body: JSON.stringify({
-          text: cleanText,
-          language_code: 'hi-IN',
-          model: 'bulbul:v3',
-          speaker,
-          pace,
-          speech_sample_rate: 22050
-        }),
-        signal: controller.signal
-      });
-
+      const blob = await fetchBlob(cleanText, controller.signal);
       if (token !== this._utteranceToken) return;
 
-      if (!res.ok) {
-        let errMsg = `Sarvam TTS (${res.status})`;
-        try {
-          const errJson = await res.json();
-          if (errJson?.error?.message) errMsg = errJson.error.message;
-        } catch {
-          // ignore parse error
-        }
-        throw new Error(errMsg);
-      }
-
-      const data = await res.json();
-      const base64Audio = data?.audios?.[0];
-      if (!base64Audio) throw new Error('Sarvam audio response empty');
-      if (token !== this._utteranceToken) return;
-
-      const binary = atob(base64Audio);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: 'audio/wav' });
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
-
       this.currentAudio = audio;
       this.currentAudioUrl = url;
       this._ttsAbort = null;
@@ -299,7 +401,7 @@ export class JarviVoice {
       this._ttsAbort = null;
       this.isSpeaking = false;
       this.onSpeakEnd();
-      this.onError(`Sarvam voice error (${err.message}) — phone voice use kar rahi hoon 💕`);
+      this.onError(`${providerLabel} voice error (${err.message}) — phone voice use kar rahi hoon 💕`);
       this._speakWithBrowser(text, fallbackOpts);
     }
   }

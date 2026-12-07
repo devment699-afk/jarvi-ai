@@ -3,7 +3,7 @@
  */
 
 import { MOODS, generateOfflineReply } from './persona.js';
-import { JarviVoice, SARVAM_FEMALE_SPEAKERS } from './voice.js';
+import { JarviVoice, SARVAM_FEMALE_SPEAKERS, GEMINI_FEMALE_VOICES } from './voice.js';
 import { askGemini } from './gemini.js';
 
 const STORAGE_SETTINGS = 'jarvi_settings_v1';
@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
   model: 'gemini-2.5-flash',
   sarvamApiKey: '',
   sarvamSpeaker: 'ishita',
+  geminiVoice: 'Leda',
   userName: 'Baby',
   autoSpeak: true,
   voiceURI: '',
@@ -420,7 +421,9 @@ class JarviApp {
       rate: this.settings.rate,
       mood,
       sarvamApiKey: this.settings.sarvamApiKey,
-      sarvamSpeaker: this.settings.sarvamSpeaker
+      sarvamSpeaker: this.settings.sarvamSpeaker,
+      geminiApiKey: this.settings.apiKey,
+      geminiVoice: this.settings.geminiVoice
     });
   }
 
@@ -541,17 +544,16 @@ class JarviApp {
     select.value = this.settings.voiceURI || '';
   }
 
-  populateSarvamSpeakers() {
-    const select = $('sarvamSpeakerSelect');
-    if (!select) return;
-    select.innerHTML = '';
-    SARVAM_FEMALE_SPEAKERS.forEach((sp) => {
+  _populateVoiceOptions(selectEl, items, selectedValue) {
+    if (!selectEl) return;
+    selectEl.innerHTML = '';
+    items.forEach((item) => {
       const opt = document.createElement('option');
-      opt.value = sp.id;
-      opt.textContent = sp.label;
-      select.appendChild(opt);
+      opt.value = item.id;
+      opt.textContent = item.label;
+      selectEl.appendChild(opt);
     });
-    select.value = this.settings.sarvamSpeaker || 'ishita';
+    selectEl.value = selectedValue;
   }
 
   populateSettingsForm() {
@@ -568,7 +570,8 @@ class JarviApp {
     $('spiceInput').value = this.settings.spiceLevel ?? 80;
     $('spiceVal').textContent = `${this.settings.spiceLevel ?? 80}%`;
     $('memoryInput').value = this.settings.memory || '';
-    this.populateSarvamSpeakers();
+    this._populateVoiceOptions($('sarvamSpeakerSelect'), SARVAM_FEMALE_SPEAKERS, this.settings.sarvamSpeaker || 'ishita');
+    this._populateVoiceOptions($('geminiVoiceSelect'), GEMINI_FEMALE_VOICES, this.settings.geminiVoice || 'Leda');
     this.populateVoiceDropdown();
   }
 
@@ -588,6 +591,7 @@ class JarviApp {
       model: $('modelInput').value.trim() || 'gemini-2.5-flash',
       sarvamApiKey: $('sarvamKeyInput').value.trim(),
       sarvamSpeaker: $('sarvamSpeakerSelect').value || 'ishita',
+      geminiVoice: $('geminiVoiceSelect').value || 'Leda',
       userName: $('userNameInput').value.trim() || 'Baby',
       voiceURI: $('voiceSelect').value,
       sttLang: $('sttLangSelect').value,
@@ -610,14 +614,16 @@ class JarviApp {
   handleTestVoice() {
     const name = $('userNameInput').value.trim() || 'Baby';
     this.voice.speak(
-      `Hii ${name}, main hoon tumhari Jarvi... meri awaaz sweet aur proper Indian lag rahi hai na?`,
+      `Hii ${name}, main hoon tumhari Jarvi... meri awaaz sweet aur pyaari lag rahi hai na?`,
       {
         voiceURI: $('voiceSelect').value,
         pitch: Number($('pitchInput').value),
         rate: Number($('rateInput').value),
         mood: this.currentMood,
         sarvamApiKey: $('sarvamKeyInput').value.trim(),
-        sarvamSpeaker: $('sarvamSpeakerSelect').value || 'ishita'
+        sarvamSpeaker: $('sarvamSpeakerSelect').value || 'ishita',
+        geminiApiKey: $('apiKeyInput').value.trim(),
+        geminiVoice: $('geminiVoiceSelect').value || 'Leda'
       }
     );
   }
