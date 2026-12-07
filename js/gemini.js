@@ -6,7 +6,16 @@ import { buildSystemPrompt, parseMoodTag } from './persona.js';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-export async function askGemini({ apiKey, model = 'gemini-2.5-flash', history = [], userMessage, settings, currentMood, affection }) {
+export async function askGemini({
+  apiKey,
+  model = 'gemini-2.5-flash',
+  history = [],
+  userMessage = '',
+  userAudio = null,
+  settings,
+  currentMood,
+  affection
+}) {
   const cleanKey = (apiKey || '').trim();
   if (!cleanKey) {
     throw new Error('NO_API_KEY');
@@ -18,9 +27,24 @@ export async function askGemini({ apiKey, model = 'gemini-2.5-flash', history = 
     parts: [{ text: item.text }]
   }));
 
+  const userParts = [];
+  if (userAudio?.base64 && userAudio?.mimeType) {
+    userParts.push({
+      inlineData: {
+        mimeType: userAudio.mimeType,
+        data: userAudio.base64
+      }
+    });
+    userParts.push({
+      text: userMessage || 'User ne yeh voice note bheja hai. Dhyaan se suno aur Jarvi ke style mein Hinglish reply do.'
+    });
+  } else {
+    userParts.push({ text: userMessage });
+  }
+
   recentHistory.push({
     role: 'user',
-    parts: [{ text: userMessage }]
+    parts: userParts
   });
 
   const payload = {

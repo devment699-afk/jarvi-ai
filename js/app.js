@@ -48,10 +48,13 @@ class JarviApp {
     this.voice = new JarviVoice({
       onSpeakStart: () => this.setOrbState('speaking'),
       onSpeakEnd: () => this.setOrbState('idle'),
-      onListenStart: () => {
+      onListenStart: (mode) => {
         this.setOrbState('listening');
         $('micBtn').classList.add('active');
-        $('statusText').textContent = 'Sun rahi hoon... bolo na 🎙️';
+        $('statusText').textContent =
+          mode === 'recorder'
+            ? 'Voice record ho rahi hai... (tap mic to send) 🎙️'
+            : 'Sun rahi hoon... bolo na 🎙️';
       },
       onListenInterim: (txt) => {
         $('messageInput').value = txt;
@@ -60,13 +63,17 @@ class JarviApp {
         $('messageInput').value = '';
         this.handleUserMessage(txt);
       },
+      onAudioResult: (audio) => {
+        this.handleUserAudio(audio);
+      },
       onListenEnd: () => {
         $('micBtn').classList.remove('active');
         if (!this.voice.isSpeaking && !this.isThinking) {
           this.setOrbState('idle');
         }
       },
-      onError: (msg) => this.showToast(msg)
+      onError: (msg) => this.showToast(msg),
+      canUseAudioFallback: () => Boolean(this.settings.apiKey.trim())
     });
 
     this.initDOM();
@@ -134,6 +141,8 @@ class JarviApp {
       if (this.voice.isSpeaking) {
         this.voice.stopSpeaking();
         this.showToast('Chup ho gayi baba 🤫');
+      } else if (this.voice.isListening) {
+        this.voice.stopListening();
       } else {
         this.voice.startListening(this.settings.sttLang || 'en-IN');
       }
@@ -367,37 +376,65 @@ class JarviApp {
     const clean = (text || '').trim();
     if (!clean || this.isThinking) return;
 
-    this.addMessage('user', clean, this.currentMood, false);
-    this.isThinking = true;
-    this.setOrbState('thinking');
-
-    try {
-      let replyMood = this.currentMood;
-      let replyText = '';
-
+    await this._deliverReply(clean, async (historyBeforeUser) => {
       if (this.settings.apiKey.trim()) {
         const res = await askGemini({
           apiKey: this.settings.apiKey,
           model: this.settings.model || 'gemini-2.5-flash',
-          history: this.history.slice(0, -1),
+          history: historyBeforeUser,
           userMessage: clean,
           settings: this.settings,
           currentMood: this.currentMood,
           affection: this.affection
         });
-        replyMood = res.mood;
-        replyText = res.text;
-        this.affection = Math.min(
-          100,
-          Math.max(15, this.affection + (replyMood === 'gusselu' ? -6 : 4))
-        );
-      } else {
-        await new Promise((r) => setTimeout(r, 420));
-        const res = generateOfflineReply(clean, this.settings, this.currentMood, this.affection);
-        replyMood = res.mood;
-        replyText = res.text;
-        this.affection = Math.min(100, Math.max(15, this.affection + res.affectionDelta));
+        return {
+          mood: res.mood,
+          text: res.text,
+          affectionDelta: res.mood === 'gusselu' ? -6 : 4
+        };
       }
+      await new Promise((r) => setTimeout(r, 420));
+      return generateOfflineReply(clean, this.settings, this.currentMood, this.affection);
+    });
+  }
+
+  async handleUserAudio(audio) {
+    if (!audio?.base64 || this.isThinking) return;
+    if (!this.settings.apiKey.trim()) {
+      this.showToast('Voice recording ke liye Settings (⚙️) mein Gemini API key daalo 💕');
+      return;
+    }
+
+    await this._deliverReply('🎙️ [Voice Message]', async (historyBeforeUser) => {
+      const res = await askGemini({
+        apiKey: this.settings.apiKey,
+        model: this.settings.model || 'gemini-2.5-flash',
+        history: historyBeforeUser,
+        userAudio: audio,
+        settings: this.settings,
+        currentMood: this.currentMood,
+        affection: this.affection
+      });
+      return {
+        mood: res.mood,
+        text: res.text,
+        affectionDelta: res.mood === 'gusselu' ? -6 : 4
+      };
+    });
+  }
+
+  async _deliverReply(userLabel, fetchReplyFn) {
+    this.addMessage('user', userLabel, this.currentMood, false);
+    this.isThinking = true;
+    this.setOrbState('thinking');
+
+    try {
+      const res = await fetchReplyFn(this.history.slice(0, -1));
+      let replyMood = res.mood;
+      this.affection = Math.min(
+        100,
+        Math.max(15, this.affection + Number(res.affectionDelta ?? 4))
+      );
 
       if (this.settings.moodMode !== 'auto') {
         replyMood = this.settings.moodMode;
@@ -406,11 +443,11 @@ class JarviApp {
       this.isThinking = false;
       this.applyMoodTheme(replyMood);
       this.saveState();
-      this.addMessage('model', replyText, replyMood, this.settings.autoSpeak);
+      this.addMessage('model', res.text, replyMood, this.settings.autoSpeak);
     } catch (err) {
       this.isThinking = false;
       this.setOrbState('idle');
-      const fallback = generateOfflineReply(clean, this.settings, this.currentMood, this.affection);
+      const fallback = generateOfflineReply(userLabel, this.settings, this.currentMood, this.affection);
       this.showToast(`Gemini error: ${err.message} — Demo mode reply de rahi hoon`);
       this.applyMoodTheme(fallback.mood);
       this.addMessage('model', fallback.text, fallback.mood, this.settings.autoSpeak);

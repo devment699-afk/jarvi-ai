@@ -12,21 +12,40 @@ const FEMALE_HINTS = [
 ];
 
 export class JarviVoice {
-  constructor({ onSpeakStart, onSpeakEnd, onListenStart, onListenInterim, onListenResult, onListenEnd, onError }) {
+  constructor({
+    onSpeakStart,
+    onSpeakEnd,
+    onListenStart,
+    onListenInterim,
+    onListenResult,
+    onAudioResult,
+    onListenEnd,
+    onError,
+    canUseAudioFallback
+  }) {
     this.onSpeakStart = onSpeakStart || (() => {});
     this.onSpeakEnd = onSpeakEnd || (() => {});
     this.onListenStart = onListenStart || (() => {});
     this.onListenInterim = onListenInterim || (() => {});
     this.onListenResult = onListenResult || (() => {});
+    this.onAudioResult = onAudioResult || (() => {});
     this.onListenEnd = onListenEnd || (() => {});
     this.onError = onError || (() => {});
+    this.canUseAudioFallback = canUseAudioFallback || (() => false);
 
     this.synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
     this.voices = [];
     this.isSpeaking = false;
     this.isListening = false;
+    this.isRecordingAudio = false;
     this.recognition = null;
+    this.mediaRecorder = null;
+    this.mediaStream = null;
+    this._recordTimer = null;
+    this._micPermissionState = 'unknown';
     this._utteranceToken = 0;
+
+    this.initPermissionWatcher();
 
     if (this.synth) {
       this.loadVoices();
@@ -36,12 +55,30 @@ export class JarviVoice {
     }
   }
 
+  async initPermissionWatcher() {
+    try {
+      if (navigator?.permissions?.query) {
+        const status = await navigator.permissions.query({ name: 'microphone' });
+        this._micPermissionState = status.state;
+        status.onchange = () => {
+          this._micPermissionState = status.state;
+        };
+      }
+    } catch {
+      // Some browsers/WebViews do not support querying 'microphone'
+    }
+  }
+
   isTtsSupported() {
     return Boolean(this.synth);
   }
 
   isSttSupported() {
     return typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  isMediaRecorderSupported() {
+    return typeof window !== 'undefined' && Boolean(navigator?.mediaDevices?.getUserMedia && window.MediaRecorder);
   }
 
   scoreVoice(voice) {
@@ -165,20 +202,70 @@ export class JarviVoice {
   }
 
   startListening(lang = 'en-IN') {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      this.onError('Is browser mein Voice Mic supported nahi hai — Chrome/Android use karein ya type karke baat karein 💕');
-      return;
-    }
-
     if (this.isSpeaking) {
       this.stopSpeaking();
     }
 
-    if (this.isListening && this.recognition) {
+    if (this.isListening || this.isRecordingAudio) {
       this.stopListening();
       return;
     }
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      this.onError('Mic sirf HTTPS (Chrome) par chalta hai — live link ko Google Chrome mein open karo 💕');
+      return;
+    }
+
+    if (this._micPermissionState === 'granted' && this.isSttSupported()) {
+      this._startSpeechRecognition(lang);
+      return;
+    }
+
+    this._unlockAndStart(lang);
+  }
+
+  async _unlockAndStart(lang) {
+    if (navigator?.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((track) => track.stop());
+        this._micPermissionState = 'granted';
+        // Give Android audio hardware a brief moment to release the stream before STT grabs it
+        await new Promise((r) => setTimeout(r, 90));
+      } catch (err) {
+        this._handleGetUserMediaError(err);
+        return;
+      }
+    }
+
+    if (this.isSttSupported()) {
+      this._startSpeechRecognition(lang);
+    } else if (this.canUseAudioFallback() && this.isMediaRecorderSupported()) {
+      this._startAudioRecording();
+    } else {
+      this.onError('Is browser mein Voice Mic supported nahi hai — Google Chrome use karein ya type karke baat karein 💕');
+    }
+  }
+
+  _handleGetUserMediaError(err) {
+    const name = err?.name || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      this._micPermissionState = 'denied';
+      this.onError(
+        'Mic permission blocked hai! Agar chat preview mein ho toh link ko Google Chrome mein kholo, aur Chrome App Permissions mein Microphone Allow karo 🥺'
+      );
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      this.onError('Phone mein koi active microphone nahi mila 🥺');
+    } else if (name === 'NotReadableError') {
+      this.onError('Mic kisi aur app mein busy hai — usse band karke phir try karo 💕');
+    } else {
+      this.onError(`Mic open nahi ho paya (${name || 'error'}) — Chrome mein open karke try karo 💕`);
+    }
+  }
+
+  _startSpeechRecognition(lang) {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) return;
 
     const rec = new SpeechRec();
     rec.lang = lang;
@@ -187,10 +274,11 @@ export class JarviVoice {
     rec.maxAlternatives = 1;
 
     let finalTranscript = '';
+    let switchedToFallback = false;
 
     rec.onstart = () => {
       this.isListening = true;
-      this.onListenStart();
+      this.onListenStart('stt');
     };
 
     rec.onresult = (event) => {
@@ -213,8 +301,17 @@ export class JarviVoice {
 
     rec.onerror = (event) => {
       const code = event.error || '';
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        this.onError('Mic permission denied hai — browser settings mein mic allow karo na 🥺');
+      if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
+        if (this.canUseAudioFallback() && this.isMediaRecorderSupported()) {
+          switchedToFallback = true;
+          this.isListening = false;
+          this.recognition = null;
+          this._startAudioRecording();
+          return;
+        }
+        this.onError(
+          `Speech mic blocked (${code}) — Google Chrome app mein open karo, ya Settings (⚙️) mein Gemini API key daalo toh voice recorder chalega 💕`
+        );
       } else if (code === 'no-speech') {
         this.onError('Kuch sunai nahi diya... phir se mic dabake bolo na 🌸');
       } else if (code !== 'aborted') {
@@ -225,7 +322,9 @@ export class JarviVoice {
     rec.onend = () => {
       this.isListening = false;
       this.recognition = null;
-      this.onListenEnd();
+      if (!switchedToFallback) {
+        this.onListenEnd();
+      }
     };
 
     this.recognition = rec;
@@ -233,16 +332,94 @@ export class JarviVoice {
       rec.start();
     } catch {
       this.isListening = false;
-      this.onError('Mic start nahi ho paya, ek baar phir try karo 💕');
+      this.recognition = null;
+      if (this.canUseAudioFallback() && this.isMediaRecorderSupported()) {
+        this._startAudioRecording();
+      } else {
+        this.onError('Mic start nahi ho paya, ek baar phir try karo 💕');
+      }
     }
   }
 
+  async _startAudioRecording() {
+    if (!this.isMediaRecorderSupported()) {
+      this.onError('Audio recording is browser mein supported nahi hai 🥺');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const chunks = [];
+
+      this.mediaStream = stream;
+      this.mediaRecorder = recorder;
+      this.isRecordingAudio = true;
+      this.isListening = true;
+      this.onListenStart('recorder');
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        clearTimeout(this._recordTimer);
+        this.isRecordingAudio = false;
+        this.isListening = false;
+        this._cleanupStream();
+        this.onListenEnd();
+
+        if (!chunks.length) return;
+        const actualType = recorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(chunks, { type: actualType });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const result = String(reader.result || '');
+          const base64 = result.includes(',') ? result.split(',')[1] : '';
+          if (base64) {
+            this.onAudioResult({ base64, mimeType: actualType.split(';')[0] });
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start();
+      this._recordTimer = setTimeout(() => {
+        if (this.isRecordingAudio) this.stopListening();
+      }, 15000);
+    } catch (err) {
+      this.isRecordingAudio = false;
+      this.isListening = false;
+      this._cleanupStream();
+      this.onListenEnd();
+      this._handleGetUserMediaError(err);
+    }
+  }
+
+  _cleanupStream() {
+    if (this.mediaStream) {
+      this.mediaStream.getTracks().forEach((t) => t.stop());
+      this.mediaStream = null;
+    }
+    this.mediaRecorder = null;
+  }
+
   stopListening() {
+    clearTimeout(this._recordTimer);
     if (this.recognition) {
       try {
         this.recognition.stop();
       } catch {
         // ignore stop errors
+      }
+    }
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      try {
+        this.mediaRecorder.stop();
+      } catch {
+        this._cleanupStream();
       }
     }
     this.isListening = false;
