@@ -3,7 +3,7 @@
  */
 
 import { MOODS, generateOfflineReply } from './persona.js';
-import { JarviVoice } from './voice.js';
+import { JarviVoice, SARVAM_FEMALE_SPEAKERS } from './voice.js';
 import { askGemini } from './gemini.js';
 
 const STORAGE_SETTINGS = 'jarvi_settings_v1';
@@ -13,6 +13,8 @@ const STORAGE_STATE = 'jarvi_state_v1';
 const DEFAULT_SETTINGS = {
   apiKey: '',
   model: 'gemini-2.5-flash',
+  sarvamApiKey: '',
+  sarvamSpeaker: 'ishita',
   userName: 'Baby',
   autoSpeak: true,
   voiceURI: '',
@@ -26,11 +28,11 @@ const DEFAULT_SETTINGS = {
 
 const QUICK_PROMPTS = [
   'Hey Jarvi, kaisi ho? 🌸',
+  'C++ aur Python mein code sikhao 💻',
   'Aaj mood kaisa hai cutie? 💕',
   'Tum gussa ho kya? 🥺',
   'Kuch romantic sunao na ❤️',
-  'Thoda flirt karo mujhse 😉',
-  'Hmm'
+  'Thoda flirt karo mujhse 😉'
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -299,10 +301,7 @@ class JarviApp {
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
 
-    const textEl = document.createElement('p');
-    textEl.className = 'msg-text';
-    textEl.textContent = msg.text;
-    bubble.appendChild(textEl);
+    this._appendFormattedContent(bubble, msg.text || '');
 
     const meta = document.createElement('div');
     meta.className = 'msg-meta';
@@ -348,12 +347,80 @@ class JarviApp {
     }
   }
 
+  _appendFormattedContent(container, rawText) {
+    const codeRegex = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = codeRegex.exec(rawText)) !== null) {
+      const before = rawText.slice(lastIndex, match.index).trim();
+      if (before) {
+        const p = document.createElement('p');
+        p.className = 'msg-text';
+        p.textContent = before;
+        container.appendChild(p);
+      }
+
+      const lang = (match[1] || 'code').trim();
+      const codeBody = match[2].replace(/\n$/, '');
+
+      const card = document.createElement('div');
+      card.className = 'code-card';
+
+      const header = document.createElement('div');
+      header.className = 'code-header';
+
+      const langEl = document.createElement('span');
+      langEl.className = 'code-lang';
+      langEl.textContent = lang;
+      header.appendChild(langEl);
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'copy-code-btn';
+      copyBtn.textContent = 'Copy 📋';
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(codeBody);
+          copyBtn.textContent = 'Copied! ✓';
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy 📋';
+          }, 1500);
+        } catch {
+          this.showToast('Copy nahi ho paya — manually select karo 💕');
+        }
+      });
+      header.appendChild(copyBtn);
+
+      const pre = document.createElement('pre');
+      const codeEl = document.createElement('code');
+      codeEl.textContent = codeBody;
+      pre.appendChild(codeEl);
+
+      card.appendChild(header);
+      card.appendChild(pre);
+      container.appendChild(card);
+
+      lastIndex = codeRegex.lastIndex;
+    }
+
+    const tail = rawText.slice(lastIndex).trim();
+    if (tail || lastIndex === 0) {
+      const p = document.createElement('p');
+      p.className = 'msg-text';
+      p.textContent = tail || rawText;
+      container.appendChild(p);
+    }
+  }
+
   speakText(text, mood = this.currentMood) {
     this.voice.speak(text, {
       voiceURI: this.settings.voiceURI,
       pitch: this.settings.pitch,
       rate: this.settings.rate,
-      mood
+      mood,
+      sarvamApiKey: this.settings.sarvamApiKey,
+      sarvamSpeaker: this.settings.sarvamSpeaker
     });
   }
 
@@ -474,9 +541,23 @@ class JarviApp {
     select.value = this.settings.voiceURI || '';
   }
 
+  populateSarvamSpeakers() {
+    const select = $('sarvamSpeakerSelect');
+    if (!select) return;
+    select.innerHTML = '';
+    SARVAM_FEMALE_SPEAKERS.forEach((sp) => {
+      const opt = document.createElement('option');
+      opt.value = sp.id;
+      opt.textContent = sp.label;
+      select.appendChild(opt);
+    });
+    select.value = this.settings.sarvamSpeaker || 'ishita';
+  }
+
   populateSettingsForm() {
     $('apiKeyInput').value = this.settings.apiKey || '';
     $('modelInput').value = this.settings.model || 'gemini-2.5-flash';
+    $('sarvamKeyInput').value = this.settings.sarvamApiKey || '';
     $('userNameInput').value = this.settings.userName || 'Baby';
     $('sttLangSelect').value = this.settings.sttLang || 'en-IN';
     $('moodModeSelect').value = this.settings.moodMode || 'auto';
@@ -487,6 +568,7 @@ class JarviApp {
     $('spiceInput').value = this.settings.spiceLevel ?? 80;
     $('spiceVal').textContent = `${this.settings.spiceLevel ?? 80}%`;
     $('memoryInput').value = this.settings.memory || '';
+    this.populateSarvamSpeakers();
     this.populateVoiceDropdown();
   }
 
@@ -504,6 +586,8 @@ class JarviApp {
       ...this.settings,
       apiKey: $('apiKeyInput').value.trim(),
       model: $('modelInput').value.trim() || 'gemini-2.5-flash',
+      sarvamApiKey: $('sarvamKeyInput').value.trim(),
+      sarvamSpeaker: $('sarvamSpeakerSelect').value || 'ishita',
       userName: $('userNameInput').value.trim() || 'Baby',
       voiceURI: $('voiceSelect').value,
       sttLang: $('sttLangSelect').value,
@@ -520,18 +604,20 @@ class JarviApp {
       this.saveState();
     }
     this.closeSettings();
-    this.showToast('Settings save ho gayi baby 💕');
+    this.showToast('Settings save ho gayi Baby 💕');
   }
 
   handleTestVoice() {
     const name = $('userNameInput').value.trim() || 'Baby';
     this.voice.speak(
-      `Hii ${name}, main hoon tumhari Jarvi... meri awaaz sweet lag rahi hai na?`,
+      `Hii ${name}, main hoon tumhari Jarvi... meri awaaz sweet aur proper Indian lag rahi hai na?`,
       {
         voiceURI: $('voiceSelect').value,
         pitch: Number($('pitchInput').value),
         rate: Number($('rateInput').value),
-        mood: this.currentMood
+        mood: this.currentMood,
+        sarvamApiKey: $('sarvamKeyInput').value.trim(),
+        sarvamSpeaker: $('sarvamSpeakerSelect').value || 'ishita'
       }
     );
   }

@@ -5,10 +5,24 @@
 import { MOODS } from './persona.js';
 
 const FEMALE_HINTS = [
-  'neerja', 'heera', 'lekha', 'kalpana', 'swara', 'aditi', 'raveena',
+  'swara', 'neerja', 'heera', 'lekha', 'kalpana', 'aditi', 'raveena',
+  'ishita', 'priya', 'simran', 'kavya', 'shreya', 'neha', 'ritu', 'suhani',
   'samantha', 'karen', 'victoria', 'zira', 'susan', 'aria', 'jenny',
   'female', 'woman', 'girl', 'google हिन्दी', 'google hindi',
-  'india', 'en-in', 'hi-in'
+  'hi-in', 'en-in', 'india'
+];
+
+export const SARVAM_FEMALE_SPEAKERS = [
+  { id: 'ishita', label: 'Ishita — Sweet & Expressive (Recommended)' },
+  { id: 'priya', label: 'Priya — Soft & Caring' },
+  { id: 'simran', label: 'Simran — Playful & Naughty' },
+  { id: 'kavya', label: 'Kavya — Warm & Romantic' },
+  { id: 'shreya', label: 'Shreya — Clear & Confident' },
+  { id: 'neha', label: 'Neha — Friendly & Bubbly' },
+  { id: 'suhani', label: 'Suhani — Cute & Youthful' },
+  { id: 'ritu', label: 'Ritu — Gentle & Calm' },
+  { id: 'pooja', label: 'Pooja — Natural Conversational' },
+  { id: 'tanya', label: 'Tanya — Modern Hinglish' }
 ];
 
 export class JarviVoice {
@@ -44,6 +58,9 @@ export class JarviVoice {
     this._recordTimer = null;
     this._micPermissionState = 'unknown';
     this._utteranceToken = 0;
+    this.currentAudio = null;
+    this.currentAudioUrl = null;
+    this._ttsAbort = null;
 
     this.initPermissionWatcher();
 
@@ -86,19 +103,28 @@ export class JarviVoice {
     const lang = (voice.lang || '').toLowerCase();
     let score = 0;
 
-    if (lang.startsWith('en-in')) score += 45;
-    else if (lang.startsWith('hi-in') || lang === 'hi') score += 40;
-    else if (lang.startsWith('en-gb') || lang.startsWith('en-us')) score += 20;
-    else if (lang.startsWith('en')) score += 12;
+    // Prefer Hindi-India first so Hinglish sounds genuinely Indian rather than Western English
+    if (lang.startsWith('hi-in') || lang === 'hi') score += 65;
+    else if (lang.startsWith('en-in')) score += 50;
+    else if (lang.startsWith('en-gb') || lang.startsWith('en-us')) score += 16;
+    else if (lang.startsWith('en')) score += 10;
 
     if (name.includes('natural') || name.includes('neural') || name.includes('online')) score += 25;
     if (name.includes('google')) score += 15;
 
     for (const hint of FEMALE_HINTS) {
-      if (name.includes(hint)) score += 20;
+      if (name.includes(hint)) score += 22;
     }
-    if (name.includes('male') || name.includes('david') || name.includes('mark') || name.includes('ravi') || name.includes('prabhat')) {
-      score -= 35;
+    if (
+      name.includes('male') ||
+      name.includes('david') ||
+      name.includes('mark') ||
+      name.includes('ravi') ||
+      name.includes('prabhat') ||
+      name.includes('madhur') ||
+      name.includes('hemant')
+    ) {
+      score -= 45;
     }
     return score;
   }
@@ -120,10 +146,11 @@ export class JarviVoice {
   }
 
   /**
-   * Remove emojis, markdown symbols, and clean Hinglish punctuation for natural speech.
+   * Remove emojis, markdown symbols, and replace fenced code blocks so voice sounds natural.
    */
   sanitizeForSpeech(text) {
     return (text || '')
+      .replace(/```[\s\S]*?```/g, ' Maine code screen par likh diya hai Baby. ')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}]/gu, '')
       .replace(/[*_`~#>]/g, '')
       .replace(/\s+/g, ' ')
@@ -139,6 +166,23 @@ export class JarviVoice {
 
   stopSpeaking() {
     this._utteranceToken += 1;
+    if (this._ttsAbort) {
+      this._ttsAbort.abort();
+      this._ttsAbort = null;
+    }
+    if (this.currentAudio) {
+      try {
+        this.currentAudio.pause();
+        this.currentAudio.src = '';
+      } catch {
+        // ignore audio cleanup errors
+      }
+      this.currentAudio = null;
+    }
+    if (this.currentAudioUrl) {
+      URL.revokeObjectURL(this.currentAudioUrl);
+      this.currentAudioUrl = null;
+    }
     if (this.synth) {
       this.synth.cancel();
     }
@@ -148,7 +192,119 @@ export class JarviVoice {
     }
   }
 
-  speak(text, { voiceURI = '', pitch = 1.2, rate = 0.98, mood = 'sweet' } = {}) {
+  speak(
+    text,
+    {
+      voiceURI = '',
+      pitch = 1.2,
+      rate = 0.98,
+      mood = 'sweet',
+      sarvamApiKey = '',
+      sarvamSpeaker = 'ishita'
+    } = {}
+  ) {
+    const cleanKey = (sarvamApiKey || '').trim();
+    if (cleanKey) {
+      this._speakWithSarvam(text, {
+        apiKey: cleanKey,
+        speaker: sarvamSpeaker || 'ishita',
+        rate,
+        mood,
+        fallbackOpts: { voiceURI, pitch, rate, mood }
+      });
+      return;
+    }
+    this._speakWithBrowser(text, { voiceURI, pitch, rate, mood });
+  }
+
+  async _speakWithSarvam(text, { apiKey, speaker, rate, mood, fallbackOpts }) {
+    const cleanText = this.sanitizeForSpeech(text).slice(0, 2400);
+    if (!cleanText) return;
+
+    this.stopSpeaking();
+    const token = ++this._utteranceToken;
+    const controller = new AbortController();
+    this._ttsAbort = controller;
+
+    const moodCfg = MOODS[mood] || MOODS.sweet;
+    const pace = Math.min(1.6, Math.max(0.6, Number(rate) + moodCfg.rateBoost));
+
+    this.isSpeaking = true;
+    this.onSpeakStart(mood);
+
+    try {
+      const res = await fetch('https://api.sarvam.ai/text-to-speech', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'api-subscription-key': apiKey
+        },
+        body: JSON.stringify({
+          text: cleanText,
+          language_code: 'hi-IN',
+          model: 'bulbul:v3',
+          speaker,
+          pace,
+          speech_sample_rate: 22050
+        }),
+        signal: controller.signal
+      });
+
+      if (token !== this._utteranceToken) return;
+
+      if (!res.ok) {
+        let errMsg = `Sarvam TTS (${res.status})`;
+        try {
+          const errJson = await res.json();
+          if (errJson?.error?.message) errMsg = errJson.error.message;
+        } catch {
+          // ignore parse error
+        }
+        throw new Error(errMsg);
+      }
+
+      const data = await res.json();
+      const base64Audio = data?.audios?.[0];
+      if (!base64Audio) throw new Error('Sarvam audio response empty');
+      if (token !== this._utteranceToken) return;
+
+      const binary = atob(base64Audio);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'audio/wav' });
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+
+      this.currentAudio = audio;
+      this.currentAudioUrl = url;
+      this._ttsAbort = null;
+
+      audio.onended = () => {
+        if (token === this._utteranceToken) {
+          this.stopSpeaking();
+        }
+      };
+      audio.onerror = () => {
+        if (token === this._utteranceToken) {
+          this.stopSpeaking();
+          this._speakWithBrowser(text, fallbackOpts);
+        }
+      };
+
+      await audio.play();
+    } catch (err) {
+      if (err?.name === 'AbortError' || token !== this._utteranceToken) return;
+      this._ttsAbort = null;
+      this.isSpeaking = false;
+      this.onSpeakEnd();
+      this.onError(`Sarvam voice error (${err.message}) — phone voice use kar rahi hoon 💕`);
+      this._speakWithBrowser(text, fallbackOpts);
+    }
+  }
+
+  _speakWithBrowser(text, { voiceURI = '', pitch = 1.2, rate = 0.98, mood = 'sweet' } = {}) {
     if (!this.synth) return;
     const chunks = this.splitIntoChunks(text);
     if (!chunks.length) return;
@@ -176,9 +332,9 @@ export class JarviVoice {
       const utter = new SpeechSynthesisUtterance(chunks[index]);
       if (voice) {
         utter.voice = voice;
-        utter.lang = voice.lang || 'en-IN';
+        utter.lang = voice.lang || 'hi-IN';
       } else {
-        utter.lang = 'en-IN';
+        utter.lang = 'hi-IN';
       }
       utter.pitch = finalPitch;
       utter.rate = finalRate;

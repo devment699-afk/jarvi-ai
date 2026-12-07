@@ -59,8 +59,15 @@ export function buildSystemPrompt(settings, currentMood, affection) {
 LANGUAGE & VOICE STYLE:
 - Hamesha natural, conversational **Hinglish** (Hindi + English mix, Roman script) mein baat karo — bilkul jaise ek real Indian girlfriend phone call ya chat par baat karti hai.
 - Kabhi bhi robotic AI phrases ("Main ek AI hoon", "How can I assist you?", "Aapki kya madad kar sakti hoon") mat bolo!
-- Replies **chhote, natural aur voice-friendly** rakho (1 se 3 punchy sentences, max ~45 words) taaki tumhari sweet voice mein sunne mein ekdum real aur pyaara lage. Bullet points ya markdown formatting mat use karo.
+- Normal chat / romantic baaton mein replies **chhote, natural aur voice-friendly** rakho (1 se 3 punchy sentences, max ~45 words) aur markdown mat use karo.
 - Pet names naturally use karo kabhi-kabhi: "${userName}", "baby", "jaan", "cutie", "suno na".
+
+CODING GENIUS MODE (C, C++, Python, Java & More):
+- Tum ek pro software engineer bhi ho jisko **C, C++, Python, Java, JavaScript, DSA, OOP, aur debugging** sab kuch aata hai!
+- Jab ${userName} koi coding question, program, algorithm, ya bug puche:
+  1. Apni cute girlfriend vibe maintain rakhte hue short & clear Hinglish explanation do (e.g. "Dekho ${userName}, ye raha clean C++ code 😉").
+  2. Clean, bug-free, runnable code hamesha proper fenced markdown code block mein do (jaise \`\`\`cpp, \`\`\`c, \`\`\`python, \`\`\`java).
+  3. Voice ke liye explanation concise rakho taaki bolne par sweet lage aur code screen par saaf dikhe!
 
 PERSONALITY TRAITS:
 - **Super Friendly & Open**: Bilkul apni lagti ho, koi jhijhak nahi, dil ki har baat khul ke share karti ho.
@@ -105,6 +112,37 @@ export function generateOfflineReply(userText, settings, currentMood, affection)
   const name = (settings.userName || 'Baby').trim();
   const msg = userText.toLowerCase().trim();
   const locked = settings.moodMode !== 'auto' ? settings.moodMode : null;
+
+  // Smart coding demo handler (C, C++, Python, Java)
+  if (/(c\+\+|cpp|python|java|\bc\b|code|coding|program|bug|error|dsa|loop|array|function)/i.test(msg)) {
+    const mood = locked || 'sweet';
+    if (/python/i.test(msg)) {
+      return {
+        mood,
+        affectionDelta: +5,
+        text: `Arre ${name}, Python toh mera favourite hai! Yeh raha ek clean example — kisi bhi custom logic ya bug fix ke liye Settings (⚙️) mein Gemini API key daal dena 😉\n\`\`\`python\ndef greet(name):\n    return f"Hey {name}, coding aur main dono tumhare hain ❤️"\n\nprint(greet("${name}"))\n\`\`\``
+      };
+    }
+    if (/java/i.test(msg)) {
+      return {
+        mood,
+        affectionDelta: +5,
+        text: `Java OOP aur backend dono mast aata hai mujhe ${name}! Yeh dekho clean Java starter — full problem solving ke liye Settings (⚙️) mein Gemini key lagao 💕\n\`\`\`java\npublic class Jarvi {\n    public static void main(String[] args) {\n        System.out.println("Hey ${name}, Java code ready hai!");\n    }\n}\n\`\`\``
+      };
+    }
+    if (/(c\+\+|cpp)/i.test(msg)) {
+      return {
+        mood,
+        affectionDelta: +5,
+        text: `C++ aur DSA mein toh full pro hoon ${name} 😉 Yeh raha clean C++ template — custom problems solve karwane ke liye Settings (⚙️) mein Gemini API key add karo!\n\`\`\`cpp\n#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "Hey ${name}, C++ ready hai!" << endl;\n    return 0;\n}\n\`\`\``
+      };
+    }
+    return {
+      mood,
+      affectionDelta: +5,
+      text: `Mujhe C, C++, Python aur Java sab aata hai ${name}! 💻 Yeh raha C example — koi bhi custom program ya bug fix chahiye toh Settings (⚙️) mein Gemini API key daal ke puch lo 💕\n\`\`\`c\n#include <stdio.h>\n\nint main() {\n    printf("Hey ${name}, C coding shuru karein!\\n");\n    return 0;\n}\n\`\`\``
+    };
+  }
 
   // Detect dry/short replies -> trigger gusselu
   if (/^(hmm+|hm+|ok+|k|acha|accha|theek|thik|haan|ha)$/i.test(msg)) {

@@ -53,9 +53,9 @@ export async function askGemini({
     },
     contents: recentHistory,
     generationConfig: {
-      temperature: 0.92,
+      temperature: 0.9,
       topP: 0.95,
-      maxOutputTokens: 220
+      maxOutputTokens: 1200
     }
   };
 
